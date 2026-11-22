@@ -1,0 +1,4 @@
+koreader/
+logs/
+.journeyman/runs/
+.DS_Store
