@@ -1,0 +1,43 @@
+local T = require("testlib")
+local S = require("bi_imagesize")
+
+T.test("TARGET_AREA", function()
+    T.eq(S.TARGET_AREA, 1024 * 1360)
+end)
+
+T.test("round16", function()
+    T.eq(S.round16(1024), 1024)
+    T.eq(S.round16(1025), 1024)
+    T.eq(S.round16(1032), 1040)
+    T.eq(S.round16(15), 16)
+    T.eq(S.round16(1), 16)
+end)
+
+T.test("full_size", function()
+    T.eq({S.full_size(1404, 1872)}, {1024, 1360})
+    T.eq({S.full_size(1872, 1404)}, {1360, 1024})
+    T.eq({S.full_size(1000, 1000)}, {1184, 1184})
+    T.eq({S.full_size(1072, 1448)}, {1008, 1376})
+end)
+
+T.test("full_size minimum side", function()
+    local W, H = S.full_size(100000, 1)
+    T.ok(W >= 256 and H >= 256)
+end)
+
+T.test("preview_size", function()
+    T.eq({S.preview_size(1404, 1872)}, {384, 512})
+    T.eq({S.preview_size(1872, 1404)}, {512, 384})
+    T.eq({S.preview_size(1000, 1000)}, {512, 512})
+end)
+
+T.test("preview_size minimum short side", function()
+    local W, H = S.preview_size(100000, 1)
+    T.eq(W, 512)
+    T.eq(H, 256)
+end)
+
+T.test("to_string", function()
+    T.eq(S.to_string(1024, 1360), "1024x1360")
+    T.eq(S.to_string(512, 384), "512x384")
+end)
