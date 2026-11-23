@@ -1,6 +1,9 @@
 local _ = require("gettext")
 local T_ = require("ffi/util").template
 local UIManager = require("ui/uimanager")
+local InputDialog = require("ui/widget/inputdialog")
+local SpinWidget = require("ui/widget/spinwidget")
+local DoubleSpinWidget = require("ui/widget/doublespinwidget")
 local bi_gallery = require("bi_gallery")
 local bi_index = require("bi_index")
 local bi_prompts = require("bi_prompts")
@@ -14,6 +17,97 @@ function M.radio(plugin, key, value, label, replan)
         checked_func = function() return plugin.settings[key] == value end,
         callback = function() plugin:setSetting(key, value, replan) end,
         keep_menu_open = true,
+    }
+end
+
+-- Free-text prompt via an InputDialog; on_save receives the entered text.
+function M.ask_text(title, value, on_save)
+    local dialog
+    dialog = InputDialog:new{
+        title = title,
+        input = value or "",
+        buttons = {{
+            { text = _("Cancel"), id = "close", callback = function() UIManager:close(dialog) end },
+            { text = _("Save"), is_enter_default = true, callback = function()
+                local text = dialog:getInputText()
+                UIManager:close(dialog)
+                on_save(text)
+            end },
+        }},
+    }
+    UIManager:show(dialog)
+    dialog:onShowKeyboard()
+end
+
+local CUSTOM_STYLE_VALUES = { none = true, eink = true, watercolor = true, noir = true }
+
+function M.scenes_ahead_item(plugin)
+    return {
+        text_func = function()
+            return T_("Scenes ahead: %1", plugin.settings.k_auto and "automatic" or tostring(plugin.settings.k))
+        end,
+        sub_item_table = {
+            {
+                text = _("Automatic (from reading speed)"),
+                checked_func = function() return plugin.settings.k_auto end,
+                callback = function() plugin:setSetting("k_auto", not plugin.settings.k_auto, true) end,
+                keep_menu_open = true,
+            },
+            {
+                text_func = function() return T_("Fixed length: %1 pages", plugin.settings.k) end,
+                enabled_func = function() return not plugin.settings.k_auto end,
+                callback = function()
+                    UIManager:show(SpinWidget:new{
+                        title_text = _("Pages per scene"),
+                        value = plugin.settings.k,
+                        value_min = 2,
+                        value_max = 100,
+                        default_value = 12,
+                        callback = function(spin) plugin:setSetting("k", spin.value, true) end,
+                    })
+                end,
+            },
+            {
+                text_func = function()
+                    return T_("Automatic range: %1–%2 pages", plugin.settings.k_min, plugin.settings.k_max)
+                end,
+                enabled_func = function() return plugin.settings.k_auto end,
+                callback = function()
+                    UIManager:show(DoubleSpinWidget:new{
+                        title_text = _("Pages per scene"),
+                        left_text = _("Min"),
+                        right_text = _("Max"),
+                        left_value = plugin.settings.k_min,
+                        left_min = 2,
+                        left_max = 100,
+                        right_value = plugin.settings.k_max,
+                        right_min = 2,
+                        right_max = 200,
+                        callback = function(lo, hi)
+                            if lo > hi then lo, hi = hi, lo end
+                            plugin:setSetting("k_min", lo)
+                            plugin:setSetting("k_max", hi, true)
+                        end,
+                    })
+                end,
+            },
+        },
+    }
+end
+
+function M.prefetch_item(plugin)
+    return {
+        text_func = function() return T_("Scenes to prepare ahead: %1", plugin.settings.prefetch) end,
+        callback = function()
+            UIManager:show(SpinWidget:new{
+                title_text = _("Scenes to prepare ahead"),
+                value = plugin.settings.prefetch,
+                value_min = 1,
+                value_max = 10,
+                default_value = 3,
+                callback = function(spin) plugin:setSetting("prefetch", spin.value, true) end,
+            })
+        end,
     }
 end
 
@@ -82,8 +176,21 @@ function M.settings_items(plugin)
                 M.radio(plugin, "style", "eink", _("E-ink (high contrast)")),
                 M.radio(plugin, "style", "watercolor", _("Watercolor")),
                 M.radio(plugin, "style", "noir", _("Film noir")),
+                {
+                    text = _("Custom…"),
+                    checked_func = function()
+                        return not CUSTOM_STYLE_VALUES[plugin.settings.style]
+                    end,
+                    callback = function()
+                        M.ask_text(_("Art style (free text)"), plugin.settings.style,
+                            function(t) plugin:setSetting("style", t) end)
+                    end,
+                    keep_menu_open = true,
+                },
             },
         },
+        M.scenes_ahead_item(plugin),
+        M.prefetch_item(plugin),
     }
 end
 
