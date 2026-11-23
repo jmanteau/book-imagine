@@ -29,6 +29,40 @@ function M.file_exists(path)
     return true
 end
 
+-- Size of a file in bytes, 0 when it does not exist.
+function M.file_size(path)
+    local f = io.open(path, "rb")
+    if not f then
+        return 0
+    end
+    local size = f:seek("end")
+    f:close()
+    return size or 0
+end
+
+-- Disk use of the given scenes: bytes of preview + full + meta files, and how many scenes have an image.
+function M.cache_stats(dir, scene_ids)
+    local bytes = 0
+    local images = 0
+    for _, id in ipairs(scene_ids) do
+        local p = M.paths(dir, id)
+        bytes = bytes + M.file_size(p.preview) + M.file_size(p.full) + M.file_size(p.meta)
+        if M.file_exists(p.preview) or M.file_exists(p.full) then
+            images = images + 1
+        end
+    end
+    return {bytes = bytes, images = images}
+end
+
+-- Delete every cached file of one scene; missing files are ignored.
+function M.remove_scene(dir, id)
+    local p = M.paths(dir, id)
+    os.remove(p.preview)
+    os.remove(p.full)
+    os.remove(p.meta)
+    os.remove(p.status)
+end
+
 function M.write_file(path, bytes)
     local tmp = path .. ".tmp"
     local f, err = io.open(tmp, "wb")

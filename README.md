@@ -37,6 +37,27 @@ bash scripts/test.sh
 Runs the Lua specs (`test/run.lua`), syntax-checks every plugin file with
 `luac -p`, and exercises the mock server (`scripts/mock_server.py --selftest`).
 
+## Menu
+
+The menu is at **Tools (wrench icon) → Book Imagine**, on the first page,
+while a book is open:
+
+- **Status** — current worker status line for this book.
+- **Generate scene now** — kick off a scene generation immediately.
+- **Cancel current job** — cancel the running worker job.
+- **View last scene** — open the most recent finished scene.
+- **Scene gallery** — list of finished scenes; tap an entry to view it, hold to jump to its page.
+- **Regenerate this scene** — regenerate the current scene with a new seed.
+- **Automatic scene images** — toggle automatic generation while reading.
+- **Placement** — `preview` (margin) or `recap` (between pages).
+- **Image quality** — `preview`, `fast` or `full`.
+- **Art style** — preset (`none`, `eink`, `watercolor`, `noir`) or custom free text.
+- **Scenes ahead** — automatic from reading speed (`k_auto`), or a fixed `k`.
+- **Scenes to prepare ahead** — `prefetch`: how many scenes to keep queued.
+- **Server** — edit URL, chat model, image model, and test the connection.
+- **Story bible** — view, edit the JSON, or reset the story bible.
+- **Cache** — show cache size, clear cache for this book.
+
 ## Settings
 
 Default values from `BookImagine.DEFAULTS` in `main.lua` (overridable in the
@@ -49,12 +70,12 @@ main menu → Book Imagine; persisted in `G_reader_settings["book_imagine"]`):
 | `image_model` | `MOSS-Image-SFT-bf16` | model id for image generation |
 | `auto` | `true` | generate scenes automatically while reading |
 | `k` | `12` | scenes-ahead window: plan/generate scenes up to `k` pages ahead |
-| `k_auto` | `true` | adjust `k` automatically from measured reading speed |
+| `k_auto` | `true` | when `true`, the effective `k` is derived from measured reading speed (`bi_speed.effective_k`) instead of the fixed `k` |
 | `k_min` / `k_max` | `5` / `40` | bounds for the auto-adjusted `k` |
 | `prefetch` | `3` | how many upcoming scenes to keep queued in the worker |
-| `placement` | `preview` | where to show the finished scene: `preview` (margin) or `full` (between pages) |
-| `quality` | `full` | `full` generates a full-size image; `preview` stops at preview size |
-| `style` | `none` | art-style hint passed to the image model |
+| `placement` | `preview` | where to show the finished scene: `preview` (margin) or `recap` (between pages) |
+| `quality` | `full` | `preview`, `fast` or `full` image size/quality |
+| `style` | `none` | art-style hint: `none`, `eink`, `watercolor`, `noir`, or free text |
 
 ## Module map
 
@@ -81,6 +102,9 @@ All plugin files live in `plugin/book-imagine.koplugin/`. Pure-Lua modules
 | `bi_imagesize.lua` | Target area / min side / preview-size math for generated images |
 | `bi_speed.lua` | Reading-speed tracker (EMA of turn gaps) and auto-`k` helper |
 | `bi_statusfile.lua` | Incremental JSON-lines reader/writer for the worker's status file |
+| `bi_menu.lua` | Menu items for the first-page Tools → Book Imagine menu |
+| `bi_gallery.lua` | Scene gallery list (view / jump-to-page) |
+| `bi_status.lua` | Status text formatting (pure) |
 
 ## Design
 

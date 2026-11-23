@@ -85,4 +85,14 @@ function M.split_ranges(chapter_starts, total_pages, k, k_min)
     return ranges
 end
 
+-- Index and scene whose page range [first, last] contains page, or nil.
+function M.scene_at(scenes, page)
+    for i, s in ipairs(scenes) do
+        if s.first <= page and page <= s.last then
+            return i, s
+        end
+    end
+    return nil
+end
+
 return M

@@ -47,3 +47,15 @@ T.test("chapter index is the merged-range index, not the raw chapter", function(
     T.eq(r[5].chapter, 2)
     T.eq(r[6].chapter, 2)
 end)
+
+T.test("scene_at", function()
+    local sc = { { first = 1, last = 10 }, { first = 11, last = 20 } }
+    local i, s = Pl.scene_at(sc, 1)
+    T.eq(i, 1)
+    T.eq(s.last, 10)
+    i, s = Pl.scene_at(sc, 15)
+    T.eq(i, 2)
+    T.eq(s.first, 11)
+    T.eq(Pl.scene_at(sc, 21), nil)
+    T.eq(Pl.scene_at({}, 1), nil)
+end)
