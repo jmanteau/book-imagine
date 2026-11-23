@@ -324,6 +324,68 @@ function BookImagine:clearCache()
     self:buildPlan()
 end
 
+function BookImagine:saveBible(bible)
+    self.bible = bible
+    bi_index.save_json(self.dir .. "/bible.json", self.bible)
+end
+
+function BookImagine:resetBible()
+    self:saveBible(bi_bible.new(math.random(1, 2147483646)))
+end
+
+-- {bytes, images} for this book's scenes.
+function BookImagine:cacheStats()
+    local ids = {}
+    for _, s in ipairs(self.scenes or {}) do
+        ids[#ids + 1] = s.id
+    end
+    return bi_index.cache_stats(self.dir, ids)
+end
+
+-- Blocking check of the server (short timeouts). Returns {ok = true, models = ids} or {ok = false, message = text}.
+function BookImagine:checkServer()
+    local url = self.settings.server_url
+    local code, body = bi_transport.get_json(url .. "/health", 5)
+    if code ~= 200 then
+        return {ok = false, message = code and ("HTTP " .. tostring(code)) or tostring(body)}
+    end
+    local mcode, mbody = bi_transport.get_json(url .. "/v1/models", 5)
+    local models = mcode == 200 and bi_status.parse_models(mbody) or nil
+    return {ok = true, models = models or {}}
+end
+
+-- Multi-line status for the Status dialog; server is nil or a checkServer() result.
+function BookImagine:statusText(server)
+    local total, ready, shown = 0, 0, 0
+    for _, s in ipairs(self.scenes or {}) do
+        total = total + 1
+        local st = self.scheduler and self.scheduler:get(s.id)
+        if st and (st.preview or st.full) then
+            ready = ready + 1
+        end
+        if st and st.shown then
+            shown = shown + 1
+        end
+    end
+    local job = self.job_scene_id and self.scenes_by_id[self.job_scene_id]
+    return bi_status.render{
+        auto = self.settings.auto,
+        placement = self.settings.placement,
+        k = self.k_effective or self.settings.k,
+        k_auto = self.settings.k_auto,
+        sec_per_page = self.speed and self.speed:sec_per_page(),
+        scenes_total = total,
+        scenes_ready = ready,
+        scenes_shown = shown,
+        job_ordinal = job and job.ordinal,
+        job_stage = self.job_stage,
+        cache_bytes = self:cacheStats().bytes,
+        server = server,
+        chat_model = self.settings.chat_model,
+        image_model = self.settings.image_model,
+    }
+end
+
 function BookImagine:addToMainMenu(menu_items)
     menu_items.book_imagine = {
         text = _("Book Imagine"),
