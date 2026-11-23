@@ -71,4 +71,26 @@ function M.median(list)
     return (copy[n / 2] + copy[n / 2 + 1]) / 2
 end
 
+-- Append value to list, dropping the oldest entries so at most max_n remain. Returns list.
+function M.push_sample(list, value, max_n)
+    list[#list + 1] = value
+    while #list > max_n do
+        table.remove(list, 1)
+    end
+    return list
+end
+
+-- Scene length to plan with. settings has k, k_auto, k_min, k_max.
+-- Fixed k when k_auto is off or there is no data yet (no gen_times or no reading speed).
+function M.effective_k(settings, gen_times, sec_per_page)
+    if not settings.k_auto then
+        return settings.k
+    end
+    local gen = M.median(gen_times or {})
+    if gen == nil then
+        return settings.k
+    end
+    return M.auto_k(gen, sec_per_page, settings.k_min, settings.k_max) or settings.k
+end
+
 return M

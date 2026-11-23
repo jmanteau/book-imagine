@@ -39,3 +39,25 @@ T.test("median does not reorder the input", function()
     S.median(l)
     T.eq(l, { 4, 1, 3, 2 })
 end)
+
+T.test("push_sample trims oldest entries", function()
+    T.eq(S.push_sample({ 1, 2, 3 }, 4, 3), { 2, 3, 4 })
+    T.eq(S.push_sample({}, 7, 3), { 7 })
+end)
+
+T.test("effective_k fixed when k_auto is off", function()
+    local s = { k = 12, k_auto = false, k_min = 5, k_max = 40 }
+    T.eq(S.effective_k(s, { 100 }, 10), 12)
+end)
+
+T.test("effective_k fixed without data", function()
+    local s = { k = 12, k_auto = true, k_min = 5, k_max = 40 }
+    T.eq(S.effective_k(s, nil, 10), 12)
+    T.eq(S.effective_k(s, { 100 }, nil), 12)
+end)
+
+T.test("effective_k auto scales and clamps", function()
+    local s = { k = 12, k_auto = true, k_min = 5, k_max = 40 }
+    T.eq(S.effective_k(s, { 100 }, 10), 13)
+    T.eq(S.effective_k(s, { 1 }, 100), 5)
+end)
