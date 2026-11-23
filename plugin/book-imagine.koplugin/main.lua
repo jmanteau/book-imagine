@@ -18,6 +18,8 @@ local bi_runner = require("bi_runner")
 local bi_sceneview = require("bi_sceneview")
 local bi_scheduler = require("bi_scheduler")
 local bi_speed = require("bi_speed")
+local bi_status = require("bi_status")
+local bi_transport = require("bi_transport")
 
 local BookImagine = WidgetContainer:extend{
     name = "book-imagine",
@@ -164,12 +166,15 @@ function BookImagine:onPageUpdate(page)
     self:pump()
 end
 
-function BookImagine:showScene(id, kind)
+function BookImagine:showScene(id, kind, mark_shown)
     local paths = bi_index.paths(self.dir, id)
     UIManager:show(bi_sceneview:new{
         image_file = kind == "full" and paths.full or paths.preview,
         is_preview = kind ~= "full",
     }, "full")
+    if mark_shown == false then
+        return
+    end
     self.scheduler:mark(id, "shown", true)
     self.index.scenes[id] = self.index.scenes[id] or {}
     self.index.scenes[id].shown = true
@@ -178,6 +183,7 @@ function BookImagine:showScene(id, kind)
 end
 
 function BookImagine:buildJob(scene, kinds)
+    local rec = self.index.scenes[scene.id]
     local text = bi_document.range_text(self.ui, scene.first, scene.last, 12000)
     local user = bi_prompts.user_message(
         scene.chapter_title, text,
@@ -193,7 +199,7 @@ function BookImagine:buildJob(scene, kinds)
         user = user,
         system = bi_prompts.SYSTEM,
         bible = self.bible,
-        seed = self.bible.seed,
+        seed = (rec and rec.seed) or self.bible.seed,
         style = bi_prompts.PRESETS[self.settings.style] or self.settings.style,
         quality = bi_prompts.QUALITY[self.settings.quality] or bi_prompts.QUALITY.full,
         size_full = bi_imagesize.to_string(fw, fh),
@@ -271,6 +277,51 @@ function BookImagine:onCloseDocument()
         self.running.cancel()
         self.running = nil
     end
+end
+
+function BookImagine:cancelJob()
+    if self.running then
+        self.running.cancel()
+        self.running = nil
+        self.job_scene_id = nil
+        self.job_stage = nil
+    end
+end
+
+-- Scene containing the current page, or nil.
+function BookImagine:currentScene()
+    if not self.scenes then return nil end
+    local _, s = bi_planner.scene_at(self.scenes, self.prev_page or 1)
+    return s
+end
+
+-- Delete a scene's images and generate it again with a new seed.
+function BookImagine:regenerateScene(s)
+    if self.job_scene_id == s.id then
+        self:cancelJob()
+    end
+    bi_index.remove_scene(self.dir, s.id)
+    local rec = self.index.scenes[s.id] or {}
+    rec.seed = math.random(1, 2147483646)
+    rec.shown = nil
+    self.index.scenes[s.id] = rec
+    bi_index.save_json(self.dir .. "/index.json", self.index)
+    for _, field in ipairs({"preview", "full", "shown", "failed"}) do
+        self.scheduler:mark(s.id, field, false)
+    end
+    self:pump(true)
+end
+
+-- Delete all images of this book; the story bible is kept.
+function BookImagine:clearCache()
+    self:cancelJob()
+    for _, s in ipairs(self.scenes or {}) do
+        bi_index.remove_scene(self.dir, s.id)
+    end
+    self.index.scenes = {}
+    bi_index.save_json(self.dir .. "/index.json", self.index)
+    self.last_scene = nil
+    self:buildPlan()
 end
 
 function BookImagine:addToMainMenu(menu_items)
