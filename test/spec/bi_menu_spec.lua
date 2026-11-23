@@ -12,7 +12,11 @@ local T = require("testlib")
 local M = require("bi_menu")
 
 local calls = {}
-local plugin = { settings = { auto = true, placement = "preview", quality = "full", style = "none", k = 12, k_auto = true, k_min = 5, k_max = 40, prefetch = 3 }, scenes = {} }
+local plugin = {
+    settings = { auto = true, placement = "preview", quality = "full", style = "none", k = 12, k_auto = true, k_min = 5, k_max = 40, prefetch = 3, server_url = "http://x", chat_model = "q", image_model = "m" },
+    scenes = {},
+}
+function plugin:cacheStats() return { bytes = 1536, images = 2 } end
 function plugin:setSetting(k, v, replan) self.settings[k] = v; calls[#calls + 1] = k end
 function plugin:pump() calls[#calls + 1] = "pump" end
 function plugin:currentScene() return nil end
@@ -20,14 +24,16 @@ function plugin:currentScene() return nil end
 local function texts(items)
     local out = {}
     for _, it in ipairs(items) do
-        if it.text then out[#out + 1] = it.text end
+        local t = it.text or (it.text_func and it.text_func())
+        if t then out[#out + 1] = t end
     end
     return out
 end
 
-T.test("build returns actions then settings in order", function()
+T.test("build returns status, actions then settings, server, bible and cache in order", function()
     local items = M.build(plugin)
     T.eq(texts(items), {
+        "Status",
         "Generate scene now",
         "Cancel current job",
         "View last scene",
@@ -37,7 +43,13 @@ T.test("build returns actions then settings in order", function()
         "Placement",
         "Image quality",
         "Art style",
+        "Scenes ahead: automatic",
+        "Scenes to prepare ahead: 3",
+        "Server",
+        "Story bible",
+        "Cache",
     })
+    T.ok(items[#items - 3].separator)
 end)
 
 T.test("every item has a callback or a sub_item_table", function()
@@ -91,6 +103,29 @@ T.test("settings_items ends with scenes ahead and prefetch items", function()
     local items = M.settings_items(plugin)
     T.ok(items[#items].text_func ~= nil)
     T.ok(items[#items - 1].text_func ~= nil)
+end)
+
+T.test("server_item shows configured values and edits them", function()
+    local sub = M.server_item(plugin).sub_item_table
+    T.eq(sub[1].text_func(), "Server URL: http://x")
+    T.eq(sub[2].text_func(), "Chat model: q")
+    T.eq(sub[3].text_func(), "Image model: m")
+    T.eq(sub[4].text, "Test connection")
+end)
+
+T.test("bible_item has view, edit and reset entries", function()
+    local sub = M.bible_item(plugin).sub_item_table
+    T.eq(#sub, 3)
+    T.eq(sub[1].text, "View")
+    T.eq(sub[2].text, "Edit…")
+    T.eq(sub[3].text, "Reset…")
+end)
+
+T.test("cache_item stats line and clear entry", function()
+    local sub = M.cache_item(plugin).sub_item_table
+    T.eq(sub[1].text_func(), "1.5 KB in 2 scenes")
+    T.ok(sub[1].keep_menu_open)
+    T.eq(sub[2].text, "Clear cache for this book…")
 end)
 
 T.test("custom style item checked only for non-default styles", function()

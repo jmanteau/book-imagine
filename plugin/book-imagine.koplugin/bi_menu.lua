@@ -4,9 +4,15 @@ local UIManager = require("ui/uimanager")
 local InputDialog = require("ui/widget/inputdialog")
 local SpinWidget = require("ui/widget/spinwidget")
 local DoubleSpinWidget = require("ui/widget/doublespinwidget")
+local ConfirmBox = require("ui/widget/confirmbox")
+local InfoMessage = require("ui/widget/infomessage")
+local TextViewer = require("ui/widget/textviewer")
+local bi_bible = require("bi_bible")
 local bi_gallery = require("bi_gallery")
 local bi_index = require("bi_index")
+local bi_json = require("bi_json")
 local bi_prompts = require("bi_prompts")
+local bi_status = require("bi_status")
 
 local M = {}
 
@@ -37,6 +43,136 @@ function M.ask_text(title, value, on_save)
     }
     UIManager:show(dialog)
     dialog:onShowKeyboard()
+end
+
+-- Show "Checking…", then run fn on the next tick (fn may block for a few seconds).
+function M.after_message(text, fn)
+    local msg = InfoMessage:new{ text = text }
+    UIManager:show(msg)
+    UIManager:forceRePaint()
+    UIManager:nextTick(function()
+        UIManager:close(msg)
+        fn()
+    end)
+end
+
+function M.status_item(plugin)
+    return {
+        text = _("Status"),
+        callback = function()
+            M.after_message(_("Checking server…"), function()
+                UIManager:show(TextViewer:new{
+                    title = _("Book Imagine status"),
+                    text = plugin:statusText(plugin:checkServer()),
+                })
+            end)
+        end,
+    }
+end
+
+function M.server_item(plugin)
+    return {
+        text = _("Server"),
+        sub_item_table = {
+            {
+                text_func = function() return T_(_("Server URL: %1"), plugin.settings.server_url) end,
+                callback = function()
+                    M.ask_text(_("Server URL"), plugin.settings.server_url,
+                        function(t) plugin:setSetting("server_url", t) end)
+                end,
+            },
+            {
+                text_func = function() return T_(_("Chat model: %1"), plugin.settings.chat_model) end,
+                callback = function()
+                    M.ask_text(_("Chat model"), plugin.settings.chat_model,
+                        function(t) plugin:setSetting("chat_model", t) end)
+                end,
+            },
+            {
+                text_func = function() return T_(_("Image model: %1"), plugin.settings.image_model) end,
+                callback = function()
+                    M.ask_text(_("Image model"), plugin.settings.image_model,
+                        function(t) plugin:setSetting("image_model", t) end)
+                end,
+            },
+            {
+                text = _("Test connection"),
+                callback = function()
+                    M.after_message(_("Checking server…"), function()
+                        local r = plugin:checkServer()
+                        UIManager:show(InfoMessage:new{ text = r.ok and
+                            T_(_("Server OK. Models:\n%1"), table.concat(r.models, "\n")) or
+                            T_(_("Server unreachable: %1"), r.message) })
+                    end)
+                end,
+            },
+        },
+    }
+end
+
+function M.bible_item(plugin)
+    return {
+        text = _("Story bible"),
+        sub_item_table = {
+            {
+                text = _("View"),
+                callback = function()
+                    local text = bi_bible.render(plugin.bible, {}, 100000)
+                    if text == "" then text = _("The story bible is empty.") end
+                    UIManager:show(TextViewer:new{ title = _("Story bible"), text = text })
+                end,
+            },
+            {
+                text = _("Edit…"),
+                callback = function()
+                    M.ask_text(_("Story bible (JSON)"), bi_json.encode(plugin.bible), function(t)
+                        local ok, v = pcall(bi_json.decode, t)
+                        if ok and type(v) == "table" then
+                            plugin:saveBible(v)
+                        else
+                            UIManager:show(InfoMessage:new{ text = _("Invalid JSON, story bible not changed.") })
+                        end
+                    end)
+                end,
+            },
+            {
+                text = _("Reset…"),
+                callback = function()
+                    UIManager:show(ConfirmBox:new{
+                        text = _("Forget all characters and places of this book?"),
+                        ok_text = _("Reset"),
+                        ok_callback = function() plugin:resetBible() end,
+                    })
+                end,
+            },
+        },
+    }
+end
+
+function M.cache_item(plugin)
+    return {
+        text = _("Cache"),
+        sub_item_table = {
+            {
+                text_func = function()
+                    local st = plugin:cacheStats()
+                    return T_(_("%1 in %2 scenes"), bi_status.format_bytes(st.bytes), st.images)
+                end,
+                callback = function() end,
+                keep_menu_open = true,
+            },
+            {
+                text = _("Clear cache for this book…"),
+                callback = function()
+                    UIManager:show(ConfirmBox:new{
+                        text = _("Delete all generated images of this book?"),
+                        ok_text = _("Delete"),
+                        ok_callback = function() plugin:clearCache() end,
+                    })
+                end,
+            },
+        },
+    }
 end
 
 local CUSTOM_STYLE_VALUES = { none = true, eink = true, watercolor = true, noir = true }
@@ -196,10 +332,15 @@ end
 
 -- Full sub_item_table of the Book Imagine menu.
 function M.build(plugin)
-    local items = {}
+    local items = { M.status_item(plugin) }
     for _, it in ipairs(M.action_items(plugin)) do items[#items + 1] = it end
     items[#items].separator = true
-    for _, it in ipairs(M.settings_items(plugin)) do items[#items + 1] = it end
+    local settings = M.settings_items(plugin)
+    settings[#settings].separator = true
+    for _, it in ipairs(settings) do items[#items + 1] = it end
+    items[#items + 1] = M.server_item(plugin)
+    items[#items + 1] = M.bible_item(plugin)
+    items[#items + 1] = M.cache_item(plugin)
     return items
 end
 
