@@ -50,6 +50,15 @@ function BookImagine:saveSettings()
     G_reader_settings:saveSetting("book_imagine", self.settings)
 end
 
+-- Store one setting; replan when it changes how pages are split into scenes.
+function BookImagine:setSetting(key, value, replan)
+    self.settings[key] = value
+    self:saveSettings()
+    if replan and self.scenes then
+        self:buildPlan()
+    end
+end
+
 function BookImagine:onReaderReady()
     self.book_hash = (self.ui.doc_settings:readSetting("partial_md5_checksum") or "nohash")
         .. "-" .. tostring(lfs.attributes(self.document.file, "size") or 0)
@@ -76,10 +85,12 @@ function BookImagine:onReaderReady()
 end
 
 function BookImagine:buildPlan()
+    self.k_effective = bi_speed.effective_k(self.settings, self.index.gen_times,
+        self.speed and self.speed:sec_per_page())
     local ranges = bi_planner.split_ranges(
         bi_document.chapter_starts(self.ui),
         bi_document.page_count(self.ui),
-        self.settings.k, self.settings.k_min)
+        self.k_effective, self.settings.k_min)
     local scenes = {}
     local scenes_by_id = {}
     for i, r in ipairs(ranges) do
@@ -209,6 +220,9 @@ function BookImagine:pump(force)
         return
     end
     local id = jobs[1].scene_id
+    self.job_scene_id = id
+    self.job_started = os.time()
+    self.job_stage = nil
     local kinds = {}
     for _, j in ipairs(jobs) do
         if j.scene_id == id then
@@ -219,6 +233,8 @@ function BookImagine:pump(force)
         function(st) self:onWorkerStatus(id, st) end,
         function()
             self.running = nil
+            self.job_scene_id = nil
+            self.job_stage = nil
             UIManager:nextTick(function() self:pump() end)
         end)
     if self.running == nil then
@@ -227,6 +243,7 @@ function BookImagine:pump(force)
 end
 
 function BookImagine:onWorkerStatus(id, st)
+    self.job_stage = st.stage
     if st.stage == "image" then
         self.scheduler:mark(id, st.kind, true)
         if self.late_scene == id then
@@ -239,6 +256,11 @@ function BookImagine:onWorkerStatus(id, st)
     elseif st.stage == "error" then
         self.scheduler:mark(id, "failed", true)
         logger.warn("BookImagine: worker error", st.where, st.status, st.message)
+    elseif st.stage == "done" then
+        if self.job_started then
+            self.index.gen_times = bi_speed.push_sample(self.index.gen_times or {}, os.time() - self.job_started, 10)
+            bi_index.save_json(self.dir .. "/index.json", self.index)
+        end
     else
         logger.dbg("BookImagine: worker stage", st.stage)
     end
@@ -254,7 +276,7 @@ end
 function BookImagine:addToMainMenu(menu_items)
     menu_items.book_imagine = {
         text = _("Book Imagine"),
-        sorting_hint = "more_tools",
+        sorting_hint = "tools",
         sub_item_table = {
             {
                 text = _("Automatic scene images"),
@@ -262,8 +284,7 @@ function BookImagine:addToMainMenu(menu_items)
                     return self.settings.auto
                 end,
                 callback = function()
-                    self.settings.auto = not self.settings.auto
-                    self:saveSettings()
+                    self:setSetting("auto", not self.settings.auto)
                 end,
             },
             {
@@ -272,9 +293,7 @@ function BookImagine:addToMainMenu(menu_items)
                     return self.settings.placement == "preview"
                 end,
                 callback = function()
-                    self.settings.placement = "preview"
-                    self:saveSettings()
-                    self:buildPlan()
+                    self:setSetting("placement", "preview", true)
                 end,
             },
             {
@@ -283,9 +302,7 @@ function BookImagine:addToMainMenu(menu_items)
                     return self.settings.placement == "recap"
                 end,
                 callback = function()
-                    self.settings.placement = "recap"
-                    self:saveSettings()
-                    self:buildPlan()
+                    self:setSetting("placement", "recap", true)
                 end,
             },
             {
