@@ -12,6 +12,7 @@ local bi_document = require("bi_document")
 local bi_hash = require("bi_hash")
 local bi_imagesize = require("bi_imagesize")
 local bi_index = require("bi_index")
+local bi_menu = require("bi_menu")
 local bi_planner = require("bi_planner")
 local bi_prompts = require("bi_prompts")
 local bi_runner = require("bi_runner")
@@ -390,52 +391,9 @@ function BookImagine:addToMainMenu(menu_items)
     menu_items.book_imagine = {
         text = _("Book Imagine"),
         sorting_hint = "tools",
-        sub_item_table = {
-            {
-                text = _("Automatic scene images"),
-                checked_func = function()
-                    return self.settings.auto
-                end,
-                callback = function()
-                    self:setSetting("auto", not self.settings.auto)
-                end,
-            },
-            {
-                text = _("Placement: show before the scene (preview)"),
-                checked_func = function()
-                    return self.settings.placement == "preview"
-                end,
-                callback = function()
-                    self:setSetting("placement", "preview", true)
-                end,
-            },
-            {
-                text = _("Placement: show after the scene (recap)"),
-                checked_func = function()
-                    return self.settings.placement == "recap"
-                end,
-                callback = function()
-                    self:setSetting("placement", "recap", true)
-                end,
-            },
-            {
-                text = _("View last scene"),
-                enabled_func = function()
-                    return self.last_scene ~= nil
-                end,
-                callback = function()
-                    local paths = bi_index.paths(self.dir, self.last_scene)
-                    self:showScene(self.last_scene,
-                        bi_index.file_exists(paths.full) and "full" or "preview")
-                end,
-            },
-            {
-                text = _("Generate scene now"),
-                callback = function()
-                    self:pump(true)
-                end,
-            },
-        },
+        sub_item_table_func = function()
+            return bi_menu.build(self)
+        end,
     }
 end
 
