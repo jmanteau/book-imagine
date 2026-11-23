@@ -17,8 +17,10 @@ you reach the scene.
 
 ## Quick start
 
+Run `make` to list the common tasks (`make test`, `make dev`, `make package`, …).
+
 ```bash
-scripts/dev.sh            # symlinks the plugin into ~/.koreader/plugins and
+scripts/dev.sh            # symlinks the plugin into koreader/plugins and
                           # starts the KOReader emulator (./kodev run)
 ```
 

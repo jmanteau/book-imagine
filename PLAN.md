@@ -482,7 +482,7 @@ cd koreader && ./kodev build        # SDL3 emulator, one-time build
 # (if ever stopped: /Applications/MLX-Serve.app — models in ~/.mlx-serve/models)
 
 # plugin (live-editable via symlink)
-ln -s "$PWD/plugin/book-imagine.koplugin" ~/.koreader/plugins/book-imagine.koplugin
+ln -s "$PWD/plugin/book-imagine.koplugin" koreader/plugins/book-imagine.koplugin  # emulator data dir is in-tree
 ```
 
 Dev loop: edit Lua → restart the emulator (Ctrl-C, `./kodev run`). Logs:
