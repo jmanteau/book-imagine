@@ -5,13 +5,17 @@ local Notification = require("ui/widget/notification")
 local DataStorage = require("datastorage")
 local lfs = require("libs/libkoreader-lfs")
 local logger = require("logger")
+local Device = require("device")
 
 local bi_bible = require("bi_bible")
 local bi_document = require("bi_document")
 local bi_hash = require("bi_hash")
+local bi_imagesize = require("bi_imagesize")
 local bi_index = require("bi_index")
 local bi_planner = require("bi_planner")
 local bi_prompts = require("bi_prompts")
+local bi_runner = require("bi_runner")
+local bi_sceneview = require("bi_sceneview")
 local bi_scheduler = require("bi_scheduler")
 local bi_speed = require("bi_speed")
 
@@ -128,6 +132,125 @@ function BookImagine:onDocumentRerendered()
     self.scheduler:set_scenes(self.scenes)
 end
 
+function BookImagine:onPageUpdate(page)
+    if self.scheduler == nil then
+        return
+    end
+    local prev = self.prev_page
+    self.prev_page = page
+    if prev and page == prev + 1 then
+        self.speed:on_forward_turn(os.time())
+    end
+    if bi_document.is_scroll_mode(self.ui) then
+        return
+    end
+    local d = self.scheduler:on_page(prev or page, page)
+    if d and d.image then
+        self:showScene(d.scene_id, d.image)
+    elseif d and d.late then
+        self.late_scene = d.scene_id
+    end
+    self:pump()
+end
+
+function BookImagine:showScene(id, kind)
+    local paths = bi_index.paths(self.dir, id)
+    UIManager:show(bi_sceneview:new{
+        image_file = kind == "full" and paths.full or paths.preview,
+        is_preview = kind ~= "full",
+    }, "full")
+    self.scheduler:mark(id, "shown", true)
+    self.index.scenes[id] = self.index.scenes[id] or {}
+    self.index.scenes[id].shown = true
+    self.last_scene = id
+    bi_index.save_json(self.dir .. "/index.json", self.index)
+end
+
+function BookImagine:buildJob(scene, kinds)
+    local text = bi_document.range_text(self.ui, scene.first, scene.last, 12000)
+    local user = bi_prompts.user_message(
+        scene.chapter_title, text,
+        bi_bible.render(self.bible, bi_bible.mentioned_in(self.bible, text), 2000))
+    local w, h = Device.screen:getWidth(), Device.screen:getHeight()
+    local fw, fh = bi_imagesize.full_size(w, h)
+    local pw, ph = bi_imagesize.preview_size(w, h)
+    return {
+        scene_id = scene.id,
+        ordinal = scene.ordinal,
+        kinds = kinds,
+        text = text,
+        user = user,
+        system = bi_prompts.SYSTEM,
+        bible = self.bible,
+        seed = self.bible.seed,
+        style = bi_prompts.PRESETS[self.settings.style] or self.settings.style,
+        quality = bi_prompts.QUALITY[self.settings.quality] or bi_prompts.QUALITY.full,
+        size_full = bi_imagesize.to_string(fw, fh),
+        size_preview = bi_imagesize.to_string(pw, ph),
+        paths = bi_index.paths(self.dir, scene.id),
+        server_url = self.settings.server_url,
+        chat_model = self.settings.chat_model,
+        image_model = self.settings.image_model,
+    }
+end
+
+function BookImagine:pump(force)
+    if self.running then
+        return
+    end
+    if not force and not self.settings.auto then
+        return
+    end
+    if self.scheduler == nil then
+        return
+    end
+    local jobs = self.scheduler:next_jobs(self.prev_page or 1)
+    if #jobs == 0 then
+        return
+    end
+    local id = jobs[1].scene_id
+    local kinds = {}
+    for _, j in ipairs(jobs) do
+        if j.scene_id == id then
+            kinds[#kinds + 1] = j.kind
+        end
+    end
+    self.running = bi_runner.start(self:buildJob(self.scenes_by_id[id], kinds),
+        function(st) self:onWorkerStatus(id, st) end,
+        function()
+            self.running = nil
+            UIManager:nextTick(function() self:pump() end)
+        end)
+    if self.running == nil then
+        self.scheduler:mark(id, "failed", true)
+    end
+end
+
+function BookImagine:onWorkerStatus(id, st)
+    if st.stage == "image" then
+        self.scheduler:mark(id, st.kind, true)
+        if self.late_scene == id then
+            UIManager:show(Notification:new{text = _("Scene image ready")})
+            self.late_scene = nil
+        end
+    elseif st.stage == "bible" then
+        self.bible = st.bible
+        bi_index.save_json(self.dir .. "/bible.json", self.bible)
+    elseif st.stage == "error" then
+        self.scheduler:mark(id, "failed", true)
+        logger.warn("BookImagine: worker error", st.where, st.status, st.message)
+    else
+        logger.dbg("BookImagine: worker stage", st.stage)
+    end
+end
+
+function BookImagine:onCloseDocument()
+    if self.running then
+        self.running.cancel()
+        self.running = nil
+    end
+end
+
 function BookImagine:addToMainMenu(menu_items)
     menu_items.book_imagine = {
         text = _("Book Imagine"),
@@ -163,6 +286,23 @@ function BookImagine:addToMainMenu(menu_items)
                     self.settings.placement = "recap"
                     self:saveSettings()
                     self:buildPlan()
+                end,
+            },
+            {
+                text = _("View last scene"),
+                enabled_func = function()
+                    return self.last_scene ~= nil
+                end,
+                callback = function()
+                    local paths = bi_index.paths(self.dir, self.last_scene)
+                    self:showScene(self.last_scene,
+                        bi_index.file_exists(paths.full) and "full" or "preview")
+                end,
+            },
+            {
+                text = _("Generate scene now"),
+                callback = function()
+                    self:pump(true)
                 end,
             },
         },
